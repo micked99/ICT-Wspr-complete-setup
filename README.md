@@ -30,8 +30,15 @@ Get your board online onto Sondehub/aprs.fi section added
 <img src="https://github.com/user-attachments/assets/87f7522f-9779-4d59-95e0-92f3e82d1d06" width="400" />  <br> <br>
 
 ## Introduction
-This FW is mostly the work of Eduard YO3ICT,  you can read about here: https://yo3ict.uus.ro/tracker.html  
-What I have done is to simplify it even more with a few less components and a slightly easier to solder pcb.
+
+FW contributors 
+HABalloon by KD2NDR, Miami Florida 2018
+Improvements by YO3ICT, Romania, 2019 
+Improvements By SA6BSS, Sweden, 2020-2026
+Improvements by SQ9GOL, Poland, 2026
+   
+I have improved the fw upon the work of Eduard YO3ICT setup,  you can read about it here: https://yo3ict.uus.ro/tracker.html  
+What I have done is to simplify it even more with a few less components and a slightly easier to assamble/solder pcb.
 
 What Eduard did was reverse enginer the [QRP-Labs](https://shop.qrp-labs.com) telemetry protocol which use wspr to get data through, and open sourced it, details of the protocol is described here: https://qrp-labs.com/flights/s4#protocol 
 most balloons use this encoding today, with a few exceptions, like [Zachtek](https://www.zachtek.com)  
