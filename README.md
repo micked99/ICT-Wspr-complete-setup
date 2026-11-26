@@ -31,7 +31,7 @@ Get your board online onto Sondehub/aprs.fi section added
 
 ## Introduction
 
-FW contributors 
+FW contributors <br>
 HABalloon by KD2NDR, Miami Florida 2018<br>
 Improvements by YO3ICT, Romania, 2019 <br>
 Improvements By SA6BSS, Sweden, 2020-2026<br>
