@@ -41,7 +41,7 @@ I have improved the fw upon the work of Eduard YO3ICT setup,  you can read about
 What I have done is to simplify it even more with a few less components and a slightly easier to assamble/solder pcb.
 
 What this fw does it to mimic [QRP-Labs](https://shop.qrp-labs.com) telemetry protocol which use wspr to get data through, details of the protocol is described here: https://qrp-labs.com/flights/s4#protocol <br>
-most balloons use this encoding today, with a few exceptions, like [Zachtek](https://www.zachtek.com)  and WB8ELk with his SKYtracker the useer can switc between u4b or his own protocol
+most balloons use this encoding today, with a few exceptions, like [Zachtek](https://www.zachtek.com)  and WB8ELk with his SKYtracker the user can switch between u4b or his own protocol
 
 Another good site for beginers is to read up and join the io board at: https://groups.io/g/picoballoon 
 
