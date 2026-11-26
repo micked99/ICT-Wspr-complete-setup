@@ -40,7 +40,7 @@ Improvements by SQ9GOL, Poland, 2026<br>
 I have improved the fw upon the work of Eduard YO3ICT setup,  you can read about it here: https://yo3ict.uus.ro/tracker.html  
 What I have done is to simplify it even more with a few less components and a slightly easier to assamble/solder pcb.
 
-What Eduard did was reverse enginer the [QRP-Labs](https://shop.qrp-labs.com) telemetry protocol which use wspr to get data through, and open sourced it, details of the protocol is described here: https://qrp-labs.com/flights/s4#protocol 
+What this fw does it to mimic [QRP-Labs](https://shop.qrp-labs.com) telemetry protocol which use wspr to get data through, details of the protocol is described here: https://qrp-labs.com/flights/s4#protocol <br>
 most balloons use this encoding today, with a few exceptions, like [Zachtek](https://www.zachtek.com)  
 
 Another good site for beginers is to read up and join the io board at: https://groups.io/g/picoballoon 
