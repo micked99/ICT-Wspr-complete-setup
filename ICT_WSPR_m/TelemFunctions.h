@@ -1,16 +1,68 @@
 /*
    Telemetry functions
+
+
+ SQ9GOL 1.11.2026 (v2.3.4): __attribute__((noinline)) on the data-preparation functions and setModeWSPR*.
+ With -flto the compiler inlines them into main(), and main() reserves 467 B of stack for all their variables at once -
+ those bytes are also occupied during JTEncode::wspr_encode (349 B). Separate functions release the stack on return.
+
+ SQ9GOL: the clock is set only from a time the GPS has just sent in an RMC sentence with a real date.
+ TinyGPS++ stores an empty time field as 00:00:00, while the old time stays "valid" - hence the earlier minute jumps.
 */
+__attribute__((noinline)) void syncTimeFromGPS()
+ {
+  if (gps.date.isUpdated() && gps.time.isUpdated())
+ {
+    uint16_t y = gps.date.year(); uint8_t mo = gps.date.month(), d = gps.date.day();
+    uint8_t h = gps.time.hour(), mi = gps.time.minute(), s = gps.time.second();
+    // v2.3.4: after power-on (without a fix) the GPS reports the default date 06.01.80 - TinyGPS++ turns it into the year 2080, and the old condition
+    // y >= 2024 let it through (simulator: tracker clock set to 00:00:00 -> transmitting at the wrong time).
+    // Now the year must be 2024-2079 and only together with a fresh position fix (the position is stored only with status A).
+    if ((y >= 2024) && (y < 2080) && (gps.time.age() < 500) && gps.location.isValid() && (gps.location.age() < 1500))
+ {
+      if (timeStatus() != timeNotSet)        // SQ9GOL: GPS time differs from the tracker clock by > 3 s -> suspected GPS substitution (spoofing)
+   {
+        tmElements_t tm; tm.Second = s; tm.Minute = mi; tm.Hour = h; tm.Day = d; tm.Month = mo; tm.Year = CalendarYrToTm(y);
+        long diff = (long)(makeTime(tm) - now());
+        // 1.11.2026: after a cold start the GPS reports GPS time (UTC + 18 s), and after downloading the leap-second correction
+        // it jumps to UTC - a 17-19 s jump is not GPS substitution (bench test: SpoofTime=1 right after power-on)
+        long ad = diff < 0 ? -diff : diff;
+        if (ad > 3 && (ad < 17 || ad > 19)) spoofTimeFlag = 1;
+   }
+      setTime(h, mi, s, d, mo, y);
+ }
+ }
+ }
 
-void setGPStime() // Sets the system time from the GPS
+void setGPStime() { syncTimeFromGPS(); }   // compatibility with old code
+
+// SQ9GOL: supply voltage (the cells power the processor directly) - measures the 1.1 V reference against AVcc
+uint16_t readVccmV()
  {
-  if (gps.time.isValid())
+  ADMUX = _BV(REFS0) | _BV(MUX3) | _BV(MUX2) | _BV(MUX1);
+  ADCSRA |= _BV(ADEN);
+  delay(10);
+  ADCSRA |= _BV(ADSC); while (bit_is_set(ADCSRA, ADSC));   // first reading discarded
+  uint32_t sum = 0;
+  for (uint8_t i = 0; i < 8; i++) { ADCSRA |= _BV(ADSC); while (bit_is_set(ADCSRA, ADSC)); sum += ADCW; }
+  ADCSRA &= ~_BV(ADEN);
+  if (sum == 0) return 0;
+  return (uint16_t)((uint32_t)BANDGAP_MV * 1023UL * 8UL / sum);
+ }
+
+// SQ9GOL: GPS with no new fix for > 20 min (e.g. after signal substitution) -> cold start of the ATGM336 module, at most every 30 min
+__attribute__((noinline)) void gpsWatchdog()
  {
-    setTime(gps.time.hour(), gps.time.minute(), gps.time.second(), 1, 1, 2000); // (hr,min,sec,day,month,yr)
+  unsigned long now = millis();
+  if (gps.location.age() > 1200000UL && (!gpsResetDone || now - lastGpsReset > 1800000UL))
+ {
+    Serial.write("$PCAS10,2*1E\r\n");   // cold start
+    delay(50);
+    lastGpsReset = now; gpsResetDone = true;
  }
  }
 
-void loc4calc() // Determine the locator from the GPS data
+__attribute__((noinline)) void loc4calc() // Determine the locator from the GPS data
  {
   lon = (gps.location.lng() * 100000) + 18000000L;
   lat = (gps.location.lat() * 100000) +  9000000L;
@@ -21,7 +73,7 @@ void loc4calc() // Determine the locator from the GPS data
   loc4[4] = '\0';
  }
 
-void call_telem() // Determine the telemetry callsign
+__attribute__((noinline)) void call_telem() // Determine the telemetry callsign
  {
   alt_meters = gps.altitude.meters();
   char MH[2] = {'A', 'A'};
@@ -50,9 +102,9 @@ void call_telem() // Determine the telemetry callsign
   call_telemetry[5] = l + 'A';
  }
 
-void loc_dbm_telem() // Determine the locator and dBm value for the telemetry transmission
+__attribute__((noinline)) void loc_dbm_telem() // Determine the locator and dBm value for the telemetry transmission
  {
-  Sats =  gps.satellites.value();
+  Sats = gps.satellites.value();
   gps_speed = gps.speed.knots();
   int wADC = 0;
   int temp = 0;
@@ -69,7 +121,8 @@ void loc_dbm_telem() // Determine the locator and dBm value for the telemetry tr
   delay(20);
  }
   wADC = wADC / 5;
-  temp = (wADC - 305.11 ) / 1.15;
+  temp = (wADC - 305.11 ) / 1.15 + TEMP_OFFSET_C;
+  ADCSRA &= ~_BV(ADEN);           // SQ9GOL: ADC switched off after measurement
   delay(20);
  // analogReference(INTERNAL);     // mark out for fixed voltage
   for (int i=0;i<5;i++)
@@ -80,19 +133,18 @@ void loc_dbm_telem() // Determine the locator and dBm value for the telemetry tr
  // volt = sensorVolt * 1.1f;      // mark out for fixed voltage
  // volt = volt / 1023.0f;         // mark out for fixed voltage
  // volt = volt * 4.18f;           // mark out for fixed voltage
-  volt = 3.51;                     // mark out for sensor voltage 
+  vcc_mv = readVccmV();            // SQ9GOL: true supply voltage (under GPS load)
+  volt = vcc_mv / 1000.0;
   if (volt < 3.0) volt = 3.0;      // mark out for fixed voltage
   if (volt > 4.95) volt = 4.95;    // mark out for fixed voltage
   if (temp < -49) temp = -49;
   if (temp > 39) temp = 39;
-  int GPS = 0;
-  if ((lon != oldlon) || (lat != oldlat))
-  GPS = 1;
-  else
-  GPS = 0;
+  // SQ9GOL: two lowest bits as in Traquito/U4B basic: "gpsValid" (fix fresher than 15 min)
+  // and constant 1 = "this is basic telemetry" (in Mike's version: satellites >= 5; with 0, Traquito took the frame for extended)
+  int GPS = (gps.location.age() < 900000UL) ? 1 : 0;
   oldlon = lon;
   oldlat = lat;
-  if (Sats < 5) Sats = 0; else Sats = 1;
+  Sats = 1;
   int temp_raw = (int)(1024L * (temp * 0.01 + 2.73)) / 5;
   temp_raw = (int)(temp_raw - 457) / 2;
   float batt_raw = (int)(1024L * volt) / 5;
@@ -137,9 +189,9 @@ void loc_dbm_telem() // Determine the locator and dBm value for the telemetry tr
   else if (dbm_telemetry == 18) dbm_telemetry = 60;
  }
  
-#define WSPR_TONE_SPACING  146     // ~1.46 Hz
+ #define WSPR_TONE_SPACING  146     // ~1.46 Hz
 
-void geofence_check()
+__attribute__((noinline)) void geofence_check()
  {
   Outside = true;
   for (unsigned int GridLoop = 0; GridLoop < sizeof(NoTXGrids); GridLoop = GridLoop + 5)
@@ -155,7 +207,7 @@ void geofence_check()
  }
  }
 
-void dbm_alt() // Coarse altitude for WSPR standard message dBm value
+__attribute__((noinline)) void dbm_alt() // Coarse altitude for WSPR standard message dBm value
  {
   alt_meters = gps.altitude.meters();
   if (alt_meters >= 15000) dbm = 0;
@@ -179,29 +231,102 @@ void dbm_alt() // Coarse altitude for WSPR standard message dBm value
   else dbm = 60;
  }
  
-void setModeWSPR()
+__attribute__((noinline)) void setModeWSPR()
  {
   symbol_count = WSPR_SYMBOL_COUNT;
   tone_spacing = WSPR_TONE_SPACING;
   CTC = WSPR_CTC;
-  memset(tx_buffer, 0, 255);
+  memset(tx_buffer, 0, sizeof(tx_buffer));
   jtencode.wspr_encode(call, loc4, dbm, tx_buffer);
  }
 
-void setModeWSPR_telem()
+__attribute__((noinline)) void setModeWSPR_telem()
  {
   symbol_count = WSPR_SYMBOL_COUNT;
   tone_spacing = WSPR_TONE_SPACING;
   CTC = WSPR_CTC;
-  memset(tx_buffer, 0, 255);
+  memset(tx_buffer, 0, sizeof(tx_buffer));
   jtencode.wspr_encode(call_telemetry, loc_telemetry, dbm_telemetry, tx_buffer);
  }
 
+// SQ9GOL: vertical speed and unrealistic position/altitude jumps, computed at every new position (channel start slot)
+__attribute__((noinline)) void prepMotion()
+ {
+  if (gps.location.age() > 300000UL) return;             // no fresh fix - nothing to compare
+  unsigned long nowMs = millis();
+  float la = gps.location.lat(), lo = gps.location.lng();
+  long alt = gps.altitude.meters();
+  if (havePrev)
+ {
+    float dt = (nowMs - prevFixMs) / 1000.0;
+    if (dt > 60 && dt < 1800)
+   {
+      long vs = (long)((alt - prevAlt) * 100.0 / dt);
+      vspeed_cms = (vs > 400) ? 400 : ((vs < -400) ? -400 : vs);
+      float dy = (la - prevLat) * 111.2, dx = (lo - prevLon) * 111.2 * cos(la * 0.0174533);
+      float km = sqrt(dx * dx + dy * dy);
+      if (km > 400.0 * dt / 3600.0 + 50.0) spoofPosFlag = 1;            // > 400 km/h - not possible for a balloon
+      if ((alt - prevAlt) > 3000 || (prevAlt - alt) > 3000) spoofPosFlag = 1;
+   }
+    else vspeed_cms = 0;
+ }
+  prevLat = la; prevLon = lo; prevAlt = alt; prevFixMs = nowMs; havePrev = true;
+ }
+
+__attribute__((noinline)) void setModeWSPR_ext()
+ {
+  ExtTelemData d;
+  d.vccTx_mV   = (vccTxMin != 0xFFFF) ? vccTxMin : vcc_mv;
+  d.sats       = (gps.location.age() < 900000UL) ? (uint8_t)min((uint32_t)15, gps.satellites.value()) : 0;
+  d.vspeed_cms = vspeed_cms;
+  d.bootFixMin = bootFixMs ? (uint8_t)min(30UL, bootFixMs / 60000UL) : 30;
+  d.resets     = resetCount;
+  d.resetCause = resetCause;
+  d.spoofTime  = spoofTimeFlag;
+  d.spoofPos   = spoofPosFlag;
+  const char id13[2] = { tlm_channel1, tlm_channel2 };
+  char c[7], g[5]; uint8_t p;
+  extTelemEncode(d, id13, EXT_HDR_SLOT, c, g, p);
+  symbol_count = WSPR_SYMBOL_COUNT;
+  tone_spacing = WSPR_TONE_SPACING;
+  CTC = WSPR_CTC;
+  memset(tx_buffer, 0, sizeof(tx_buffer));
+  jtencode.wspr_encode(c, g, p, tx_buffer);
+  vccTxMin = 0xFFFF; spoofTimeFlag = 0; spoofPosFlag = 0;   // new measurement period
+ }
+
+// SQ9GOL 1.11.2026 (v2.3.4): writes to the Si5351 directly via the hardware TWI, without the Wire library.
+// Reason: stack overflow. Wire holds 5 buffers of 32 B (160 B RAM), tx_buffer was 255 B, and the extended frame
+// + JTEncode::wspr_encode (approx. 200 B of stack) + the Timer0 interrupt went about 110 B below the end of the variables
+// (simavr simulator, bench test). The stack overwrote timer0_millis and the Serial object -> clock jumps (SpoofTime=1),
+// and after millis() went backwards the loop in TimeLib's now() spun for > 8 s -> watchdog restart (stage 23, ResetCause 2).
+// Settings as before with Wire but without Wire.begin(): TWBR = 0, prescaler 1 (SCL = F_CPU/16), no internal pull-ups.
+// Every wait has a limit, so a hung I2C bus won't stall the program.
+static bool twiWait()
+ {
+  uint16_t n = 0;
+  while (!(TWCR & _BV(TWINT))) if (++n == 0) return false;   // approx. 0.2 s at 2 MHz
+  return true;
+ }
+
 void Si5351a_Write_Reg (byte regist, byte value) {  // Writes "byte" into "regist" of Si5351a via I2C
-  Wire.beginTransmission(96);
-  Wire.write(regist);
-  Wire.write(value);
-  Wire.endTransmission();
+  TWBR = 0; TWSR = 0;
+  TWCR = _BV(TWINT) | _BV(TWSTA) | _BV(TWEN);                       // START
+  if (twiWait() && ((TWSR & 0xF8) == 0x08 || (TWSR & 0xF8) == 0x10))
+ {
+    TWDR = 96 << 1; TWCR = _BV(TWINT) | _BV(TWEN);                  // address 0x60 + write
+    if (twiWait() && (TWSR & 0xF8) == 0x18)
+   {
+      TWDR = regist; TWCR = _BV(TWINT) | _BV(TWEN);
+      if (twiWait() && (TWSR & 0xF8) == 0x28)
+     {
+        TWDR = value; TWCR = _BV(TWINT) | _BV(TWEN);
+        twiWait();
+     }
+   }
+ }
+  TWCR = _BV(TWINT) | _BV(TWSTO) | _BV(TWEN);                       // STOP
+  uint16_t n = 0; while ((TWCR & _BV(TWSTO)) && ++n);
  }
 
 void SetFrequency (uint32_t frequency) { // frequency is in centi-Hz (Hz x100); optimised for 14-28 MHz, no R divider
@@ -297,7 +422,7 @@ void SetFrequency (uint32_t frequency) { // frequency is in centi-Hz (Hz x100); 
 
   if (use180deg)
  {
-    Si5351a_Write_Reg (17, 0x4F);  // Integer mode | PLLA | MS1, full drive (79 decimal)
+    Si5351a_Write_Reg (17, 0x5F);  // Integer mode | PLLA | MS1 | CLK1_INV (SQ9GOL: inversion = exactly 180 deg on every band), full drive
     Si5351a_Write_Reg (50, 0);
     Si5351a_Write_Reg (51, 1);
     Si5351a_Write_Reg (52, (MS1_P1 & 196608) >> 16);
@@ -307,14 +432,11 @@ void SetFrequency (uint32_t frequency) { // frequency is in centi-Hz (Hz x100); 
     Si5351a_Write_Reg (56, 0);
     Si5351a_Write_Reg (57, 0);
 
-    // Phase offset for 180 degrees — MUST be written after all MS config
-    //
-    // Per Si5351 AN619: phase offset register value = outdivider (integer divider).
-    // outdivider is 30-60 across 14-28 MHz, well within 7-bit reg limit (max 127).
-    // CLK0 phase = 0 (reference), CLK1 phase = outdivider (180 degrees out).
-    // PLLA reset latches the phase — required per AN619.
-    Si5351a_Write_Reg (165, 0);                          // CLK0 phase offset = 0
-    Si5351a_Write_Reg (166, (uint8_t)(2 * outdivider));  // CLK1 phase offset = 180 deg
+    // SQ9GOL 31.10.2026: 180 deg via inversion of the CLK1 output (CLK1_INV bit in reg. 17), as in Traquito.
+    // The phase offset register counts in quarters of the VCO period: PHOFF = 2 * outdivider (Mike's version 2.2) gives 180 deg,
+    // but fits in 7 bits only up to outdivider 63. Inversion gives exactly 180 deg on every band.
+    Si5351a_Write_Reg (165, 0);                    // CLK0 phase offset = 0
+    Si5351a_Write_Reg (166, 0);                    // CLK1 phase offset = 0 (CLK1_INV does the 180 deg)
  }
 
   // Reset PLLA to latch phase/frequency — required by Si5351 AN619
@@ -354,6 +476,8 @@ void encode()
 
     proceed = false;
 
+    if (i == 80) { uint16_t v = readVccmV(); if (v && v < vccTxMin) vccTxMin = v; }  // SQ9GOL: voltage during transmission
+
     while (!proceed);
 
     wdt_reset();
@@ -370,46 +494,74 @@ void encode()
   sei();
 }
 
-void software_reset()
+// FT8: sends the 79 tones that are already in tx_buffer (ft8EncodeCQ). 8-FSK, 6.25 Hz spacing, 0.16 s per symbol.
+// The symbol time is derived from WSPR_CTC (FT8 symbol = 15/64 of a WSPR symbol), so it follows whatever clock speed WSPR_CTC is set for.
+// OCR1A alternates between two neighbouring values (error accumulator), so the average symbol time is exact.
+__attribute__((noinline)) void ft8_tx()
 {
-  wdt_reset();
-  exit (1);  // loop forever
+  uint32_t num = (uint32_t)(WSPR_CTC + 1) * 15UL;     // timer ticks per FT8 symbol = num / 64
+  uint16_t q = num >> 6;
+  uint8_t  r = num & 63, acc = 0;
+
+  cli();
+  TCCR1A = 0x00;
+  TCNT1  = 0x00;
+  TCCR1B = (1 << CS12) | (1 << CS10) | (1 << WGM12);
+  TIMSK1 = (1 << OCIE1A);
+  OCR1A  = q - 1;
+  sei();
+
+  Si5351a_Write_Reg (18, 128);                        // Disable CLK2
+
+  for (uint8_t i = 0; i < 79; i++)
+  {
+    SetFrequency((FT8_FREQ * 100UL) + (tx_buffer[i] * 625UL));   // 6.25 Hz = 625 centi-Hz per tone step
+    proceed = false;
+    while (!proceed);
+    acc += r;                                         // next symbol length (TCNT1 has just restarted, so changing OCR1A is safe)
+    uint16_t n = q;
+    if (acc >= 64) { acc -= 64; n++; }
+    OCR1A = n - 1;
+    wdt_reset();
+  }
+
+  Si5351a_Write_Reg (16, 128);
+  Si5351a_Write_Reg (17, 128);
+
+  cli();
+  TCCR1B = 0x00;
+  sei();
 }
 
-void rf_on() // Turn on Si5351
+void rf_on()           // Turn on Si5351 rf_on
  {
-  delay(10);
-  digitalWrite(2, HIGH);
-  digitalWrite(4, HIGH);
-  digitalWrite(5, HIGH);
-  digitalWrite(6, HIGH);
-  digitalWrite(7, HIGH);
+ PORTD |= 0b11110100;  // sets pins 2, 4, 5, 6, 7 HIGH rf_on
+ delay(10);             // SQ9GOL 1.11.2026: time for the Si5351 to start up after power-on. Without it (Mike 2.2: port + immediate I2C)
+                        // the SQ9GOL board transmitted nothing, neither CW nor WSPR; the old code (digitalWrite + delay(10)) worked.
  }
 
-void rf_off() // Turn off Si5351
+void rf_off()           // Turn off Si5351 rf_off
  {
-  digitalWrite(2, LOW);
-  digitalWrite(4, LOW);
-  digitalWrite(5, LOW);
-  digitalWrite(6, LOW);
-  digitalWrite(7, LOW);
+ PORTD &= ~0b11110100;  // sets pins 2, 4, 5, 6, 7 LOW rf_off
  }
 
-void GPS_VCC_on()
- {
-  Serial.begin(9600);
-  delay(10);
-  digitalWrite(A0, HIGH);
-  digitalWrite(A1, HIGH);
-  digitalWrite(A2, HIGH);
-  digitalWrite(A3, HIGH);
- }
+void gps_on()
+{
+  DDRD &= ~(1<<PD1);
+  PORTC |= 0b00001111;   // power first
+  Serial.begin(9600);    // then TX idles HIGH into a powered module
+  delay(1000);
+  Serial.write("$PCAS04,1*18\r\n");   // SQ9GOL 1.11.2026: GPS-only again after every power-on (as in setup) - fewer GSV sentences
+}
 
-void GPS_VCC_off()
- {
-  Serial.end();
-  digitalWrite(A0, LOW);
-  digitalWrite(A1, LOW);
-  digitalWrite(A2, LOW);
-  digitalWrite(A3, LOW);
-  }
+void gps_off() 
+{
+ Serial.end();
+ DDRD  |= (1<<PD1);     // TX pin as output
+ PORTD &= ~(1<<PD1);    // drive it LOW
+ PORTC &= ~0b00001111;  // GPS power off
+}
+void software_reset() {
+  wdt_enable(WDTO_15MS);
+  while (1);
+}

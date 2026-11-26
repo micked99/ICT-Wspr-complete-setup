@@ -7,14 +7,10 @@
 void beep(int on, int off) {
   // freq = 14096950UL;
   // freq = 18105900UL;
-     freq = 24926000UL;
+     freq = WSPR_FREQ - 200UL;   // CW just below the WSPR channel, on the tracker's band (was hard-coded to 12 m)
   // freq = 28126015UL;
-  digitalWrite(2, HIGH); // Si5351 on
-  digitalWrite(4, HIGH);
-  digitalWrite(5, HIGH);
-  digitalWrite(6, HIGH);
-  digitalWrite(7, HIGH);
   
+  rf_on();
   Si5351a_Write_Reg (18, 128);  // Disable output CLK2
   if (use180deg) Si5351a_Write_Reg (17, 77); // Enable output CLK1 (180° dipole mode only)
   Si5351a_Write_Reg (16, 77);   // Enable output CLK0, set crystal as source and Integer Mode on PLLA
@@ -24,12 +20,7 @@ void beep(int on, int off) {
   Si5351a_Write_Reg (17, 128);  // Disable output CLK1 (harmless no-op if it was never enabled)
 
   delay(on);
-    
-  digitalWrite(2, LOW);  // Si5351 off
-  digitalWrite(4, LOW);
-  digitalWrite(5, LOW);
-  digitalWrite(6, LOW);
-  digitalWrite(7, LOW);
+  rf_off();
   wdt_reset();
 }
 
@@ -39,40 +30,41 @@ void dah() { beep(DIT_DURATION * 3, DIT_DURATION); }
 
 void sk() { delay(DIT_DURATION * 3 ); }
 
-void cw_a() {rf_on();  dit(); dah();                sk(); rf_off();}
-void cw_b() {rf_on();  dah(); dit(); dit(); dit();  sk(); rf_off();}
-void cw_c() {rf_on();  dah(); dit(); dah(); dit();  sk(); rf_off();}
-void cw_d() {rf_on();  dah(); dit(); dit();         sk(); rf_off();}
-void cw_e() {rf_on();  dit();                       sk(); rf_off();}
-void cw_f() {rf_on();  dit(); dit(); dah(); dit();  sk(); rf_off();}
-void cw_g() {rf_on();  dah(); dah(); dit();         sk(); rf_off();}
-void cw_h() {rf_on();  dit(); dit(); dit(); dit();  sk(); rf_off();}
-void cw_i() {rf_on();  dit(); dit();                sk(); rf_off();}
-void cw_j() {rf_on();  dit(); dah(); dah(); dah();  sk(); rf_off();}
-void cw_k() {rf_on();  dah(); dit(); dah();         sk(); rf_off();}
-void cw_l() {rf_on();  dit(); dah(); dit(); dit();  sk(); rf_off();}
-void cw_m() {rf_on();  dah(); dah();                sk(); rf_off();}
-void cw_n() {rf_on();  dah(); dit();                sk(); rf_off();}
-void cw_o() {rf_on();  dah(); dah(); dah();         sk(); rf_off();}
-void cw_p() {rf_on();  dit(); dah(); dah(); dit();  sk(); rf_off();}
-void cw_q() {rf_on();  dah(); dah(); dit(); dah();  sk(); rf_off();}
-void cw_r() {rf_on();  dit(); dah(); dit();         sk(); rf_off();}
-void cw_s() {rf_on();  dit(); dit(); dit();         sk(); rf_off();}
-void cw_t() {rf_on();  dah();                       sk(); rf_off();}
-void cw_u() {rf_on();  dit(); dit(); dah();         sk(); rf_off();}
-void cw_v() {rf_on();  dit(); dit(); dit(); dah();  sk(); rf_off();}
-void cw_w() {rf_on();  dit(); dah(); dah();         sk(); rf_off();}
-void cw_x() {rf_on();  dah(); dit(); dit(); dah();  sk(); rf_off();}
-void cw_y() {rf_on();  dah(); dit(); dah(); dah();  sk(); rf_off();}
-void cw_z() {rf_on();  dah(); dah(); dit(); dit();  sk(); rf_off();}
+#include <avr/pgmspace.h>
 
-void cw_1() {rf_on(); dit(); dah(); dah(); dah(); dah(); sk(); rf_off();}
-void cw_2() {rf_on(); dit(); dit(); dah(); dah(); dah(); sk(); rf_off();}
-void cw_3() {rf_on(); dit(); dit(); dit(); dah(); dah(); sk(); rf_off();}
-void cw_4() {rf_on(); dit(); dit(); dit(); dit(); dah(); sk(); rf_off();}
-void cw_5() {rf_on(); dit(); dit(); dit(); dit(); dit(); sk(); rf_off();}
-void cw_6() {rf_on(); dah(); dit(); dit(); dit(); dit(); sk(); rf_off();}
-void cw_7() {rf_on(); dah(); dah(); dit(); dit(); dit(); sk(); rf_off();}
-void cw_8() {rf_on(); dah(); dah(); dah(); dit(); dit(); sk(); rf_off();}
-void cw_9() {rf_on(); dah(); dah(); dah(); dah(); dit(); sk(); rf_off();}
-void cw_0() {rf_on(); dah(); dah(); dah(); dah(); dah(); sk(); rf_off();}
+#define M(len, bits) (((len) << 5) | (bits))
+
+const uint8_t morse_az[] PROGMEM = {
+  M(2,0b01),   M(4,0b1000), M(4,0b1010), M(3,0b100),  M(1,0b0),    // A B C D E
+  M(4,0b0010), M(3,0b110),  M(4,0b0000), M(2,0b00),   M(4,0b0111), // F G H I J
+  M(3,0b101),  M(4,0b0100), M(2,0b11),   M(2,0b10),   M(3,0b111),  // K L M N O
+  M(4,0b0110), M(4,0b1101), M(3,0b010),  M(3,0b000),  M(1,0b1),    // P Q R S T
+  M(3,0b001),  M(4,0b0001), M(3,0b011),  M(4,0b1001), M(4,0b1011), // U V W X Y
+  M(4,0b1100)                                                      // Z
+};
+
+const uint8_t morse_09[] PROGMEM = {
+  M(5,0b11111), M(5,0b01111), M(5,0b00111), M(5,0b00011), M(5,0b00001), // 0 1 2 3 4
+  M(5,0b00000), M(5,0b10000), M(5,0b11000), M(5,0b11100), M(5,0b11110)  // 5 6 7 8 9
+};
+
+void cw_char(char c) {
+  if (c >= 'a' && c <= 'z') c -= 32;           // accept lowercase
+  uint8_t code;
+  if      (c >= 'A' && c <= 'Z') code = pgm_read_byte(&morse_az[c - 'A']);
+  else if (c >= '0' && c <= '9') code = pgm_read_byte(&morse_09[c - '0']);
+  else return;                                  // unknown character: skip
+
+  uint8_t len = code >> 5;
+  rf_on();
+  for (int8_t i = len - 1; i >= 0; i--) {
+    if ((code >> i) & 1) dah(); else dit();
+  }
+  sk();
+  rf_off();
+}
+
+void cw_send(const char *s) 
+{
+  while (*s) cw_char(*s++);
+}
