@@ -32,10 +32,10 @@ Get your board online onto Sondehub/aprs.fi section added
 ## Introduction
 
 FW contributors 
-HABalloon by KD2NDR, Miami Florida 2018
-Improvements by YO3ICT, Romania, 2019 
-Improvements By SA6BSS, Sweden, 2020-2026
-Improvements by SQ9GOL, Poland, 2026
+HABalloon by KD2NDR, Miami Florida 2018<br>
+Improvements by YO3ICT, Romania, 2019 <br>
+Improvements By SA6BSS, Sweden, 2020-2026<br>
+Improvements by SQ9GOL, Poland, 2026<br>
    
 I have improved the fw upon the work of Eduard YO3ICT setup,  you can read about it here: https://yo3ict.uus.ro/tracker.html  
 What I have done is to simplify it even more with a few less components and a slightly easier to assamble/solder pcb.
