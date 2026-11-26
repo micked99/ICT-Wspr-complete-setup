@@ -1,4 +1,11 @@
 ## Updates
+
+## 20261126 Major uppdate
+Tnx to SQ9GOL that aded Extended Telemetry to the sketch - read more on his git at: https://github.com/Anakreont/ict-wspr-sq9gol
+the extended telemetry have a switch true/false in the Timing.h if you want to use it or not, he did as well ad a better gps routine with a refined watchdog, and found some bugs that he corrected - TNX :)
+
+with this update I also aded FT8 to the tx sequence, it will at bootup start with cw beep and then wait for gps lock and tx: DE CALL 4grid ex: "DE SA6BSS JO68" call once for 13sec, then resume the wspr sequnce you have set, and then repeat one FT8 TX every 30 min
+
 20261018  <br>
 Changed Timing.h so it will not wait for its 10 min schedule, if the board starts at any minute inside the scheduled time it will starta at next 2 min window to tx a standard wspr packet and then resume the order of schedule you have set.
 
