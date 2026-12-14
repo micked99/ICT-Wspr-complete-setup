@@ -1,6 +1,9 @@
 ## Updates
 
-## 20261126 Major uppdate
+## 20261214
+I'm alive message added via ft8, If no gps lock is avalible (gps jamed area) it will start tx ft8 10min after startup or 20min if it previously got gps lock, with no gps to set the time it will start with each secuence 3 sec later every time to try catch one decoder window
+
+## 20261126 Major update
 Tnx to SQ9GOL that aded Extended Telemetry to the sketch - read more on his git at: https://github.com/Anakreont/ict-wspr-sq9gol
 the extended telemetry have a switch true/false in the Timing.h if you want to use it or not, he did as well ad a better gps routine with a refined watchdog, and found some bugs that he corrected - TNX :)
 
